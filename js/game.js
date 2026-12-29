@@ -6,9 +6,12 @@ const themeDescription = document.getElementById("themeDescription");
 const answerInput = document.getElementById("answerInput");
 const judgeButton = document.getElementById("judgeButton");
 const giveUpButton = document.getElementById("giveUpButton");
+const resetButton = document.getElementById("resetButton");
+const retryButton = document.getElementById("retryButton");
 const resumeButton = document.getElementById("resumeButton");
 const status = document.getElementById("status");
 const count = document.getElementById("count");
+const answeredSection = document.getElementById("answeredSection");
 const answeredList = document.getElementById("answeredList");
 const allAnswersSection = document.getElementById("allAnswersSection");
 const allAnswers = document.getElementById("allAnswers");
@@ -27,8 +30,109 @@ let duplicateAnswers = null;
 let wrongCount = 0;
 
 let isGameOver = false;
+let resultType = null;
+let isProgressReady = false;
 
 let aliases = {};
+
+// お題ごとに進捗を分けて保存する。index.js の「続きあり」表示でも同じ接頭辞を使う。
+const PROGRESS_STORAGE_PREFIX = "onew-app:progress:v1:";
+const progressStorageKey = themeId
+  ? `${PROGRESS_STORAGE_PREFIX}${themeId}`
+  : null;
+
+function setPlayControlsEnabled(enabled) {
+  answerInput.disabled = !enabled;
+  judgeButton.disabled = !enabled;
+  giveUpButton.disabled = !enabled;
+  hintToggle.disabled = !enabled;
+}
+
+function hasProgressToSave() {
+  return answeredSet.size > 0
+    || wrongCount > 0
+    || answerInput.value.length > 0
+    || hintToggle.checked
+    || isGameOver;
+}
+
+function saveProgress() {
+  if (!isProgressReady || !progressStorageKey) return;
+
+  try {
+    if (!hasProgressToSave()) {
+      localStorage.removeItem(progressStorageKey);
+      return;
+    }
+
+    localStorage.setItem(progressStorageKey, JSON.stringify({
+      version: 1,
+      answered: Array.from(answeredSet),
+      wrongCount,
+      draft: answerInput.value,
+      hint: hintToggle.checked,
+      isGameOver,
+      resultType,
+      savedAt: new Date().toISOString()
+    }));
+  } catch (error) {
+    // プライベートブラウズや容量不足などで保存できなくても、ゲーム自体は続行する。
+    console.warn("進捗を保存できませんでした。", error);
+  }
+}
+
+function clearSavedProgress() {
+  if (!progressStorageKey) return;
+
+  try {
+    localStorage.removeItem(progressStorageKey);
+  } catch (error) {
+    console.warn("保存された進捗を削除できませんでした。", error);
+  }
+}
+
+function loadSavedProgress() {
+  if (!progressStorageKey) return false;
+
+  try {
+    const raw = localStorage.getItem(progressStorageKey);
+    if (!raw) return false;
+
+    const saved = JSON.parse(raw);
+    if (!saved || saved.version !== 1) return false;
+
+    // お題データが更新されていた場合は、現在も存在する解答だけを復元する。
+    const validAnswers = new Set(correctAnswers);
+    answeredSet = new Set(
+      Array.isArray(saved.answered)
+        ? saved.answered.filter(answer => validAnswers.has(answer))
+        : []
+    );
+    wrongCount = Number.isInteger(saved.wrongCount) && saved.wrongCount >= 0
+      ? saved.wrongCount
+      : 0;
+    answerInput.value = typeof saved.draft === "string" ? saved.draft : "";
+    hintToggle.checked = saved.hint === true;
+    resultType = saved.resultType === "clear" || saved.resultType === "giveup"
+      ? saved.resultType
+      : null;
+    isGameOver = saved.isGameOver === true && resultType !== null;
+
+    if (
+      !isGameOver
+      && correctAnswers.length > 0
+      && answeredSet.size === correctAnswers.length
+    ) {
+      isGameOver = true;
+      resultType = "clear";
+    }
+
+    return hasProgressToSave();
+  } catch (error) {
+    console.warn("保存された進捗を読み込めませんでした。", error);
+    return false;
+  }
+}
 
 function loadTheme(themeId) {
   return fetch("data/index.json")
@@ -39,6 +143,10 @@ function loadTheme(themeId) {
       return theme;
     });
 }
+
+// 復元前に操作されて保存済み進捗を上書きしないよう、読み込み完了まで無効化する。
+setPlayControlsEnabled(false);
+resetButton.disabled = true;
 
 loadTheme(themeId)
   .then(theme => {
@@ -59,7 +167,35 @@ loadTheme(themeId)
       aliases[a.name] = a.aliases || [];
     });
 
+    const restored = loadSavedProgress();
+    isProgressReady = true;
+    resetButton.disabled = false;
+
+    renderAnsweredList();
     updateCount();
+
+    if (isGameOver) {
+      showResult(resultType);
+      if (restored) {
+        status.textContent = "前回の結果を復元しました。";
+        status.className = "status ok";
+      }
+    } else {
+      setPlayControlsEnabled(true);
+      if (restored) {
+        status.textContent =
+          `前回の続きを復元しました（${answeredSet.size} / ${correctAnswers.length} 問解答済み）。`;
+        status.className = "status ok";
+      }
+    }
+
+    // 現在のお題データに合わせて検証した状態で保存し直す。
+    saveProgress();
+  })
+  .catch(error => {
+    console.error(error);
+    status.textContent = "お題を読み込めませんでした。";
+    status.className = "status ng";
   });
 
 function applyFilter(answers, filter) {
@@ -134,7 +270,7 @@ function renderAnsweredList() {
 }
 
 function judge() {
-  if (isGameOver) return;
+  if (!isProgressReady || isGameOver) return;
 
   const input = answerInput.value;
   if (!input.trim()) return;
@@ -147,6 +283,7 @@ function judge() {
     status.className = "status ng";
     answerInput.value = "";
     updateCount();
+    saveProgress();
     return;
   }
 
@@ -179,6 +316,8 @@ function judge() {
   // 全問正解チェック
   if (answeredSet.size === correctAnswers.length) {
     showResult("clear");
+  } else {
+    saveProgress();
   }
 }
 
@@ -192,7 +331,11 @@ answerInput.addEventListener("compositionstart", () => {
 
 answerInput.addEventListener("compositionend", () => {
   isComposing = false;
+  saveProgress();
 });
+
+// 入力途中の文字列も保存し、ブラウザを離れても続きから入力できるようにする。
+answerInput.addEventListener("input", saveProgress);
 
 // Enterキー対応（IME考慮）
 answerInput.addEventListener("keydown", e => {
@@ -204,11 +347,14 @@ answerInput.addEventListener("keydown", e => {
 judgeButton.addEventListener("click", judge);
 
 // ヒントトグル
-hintToggle.addEventListener("change", renderAnsweredList);
+hintToggle.addEventListener("change", () => {
+  renderAnsweredList();
+  saveProgress();
+});
 
 // ギブアップ
 giveUpButton.addEventListener("click", () => {
-  if (isGameOver) return;
+  if (!isProgressReady || isGameOver) return;
 
   status.textContent = "ギブアップしました";
   status.className = "status ng";
@@ -219,10 +365,9 @@ giveUpButton.addEventListener("click", () => {
 // 続きから再開
 resumeButton.addEventListener("click", () => {
   isGameOver = false;
+  resultType = null;
 
-  answerInput.disabled = false;
-  judgeButton.disabled = false;
-  hintToggle.disabled = false;
+  setPlayControlsEnabled(true);
   answerInput.focus();
 
   status.textContent = "再開しました。続けて解答してください。";
@@ -231,7 +376,60 @@ resumeButton.addEventListener("click", () => {
   // 全解答・リザルトを隠す
   allAnswersSection.style.display = "none";
   result.style.display = "none";
-  document.getElementById("answeredSection").style.display = "";
+  answeredSection.style.display = "";
+
+  saveProgress();
+});
+
+// 保存された進捗を消して最初からやり直す
+resetButton.addEventListener("click", () => {
+  if (!isProgressReady) return;
+
+  if (
+    hasProgressToSave()
+    && !window.confirm("保存された解答を消して、最初からやり直しますか？")
+  ) {
+    return;
+  }
+
+  answeredSet.clear();
+  wrongCount = 0;
+  lastAnswered = null;
+  duplicateAnswers = null;
+  isGameOver = false;
+  resultType = null;
+  answerInput.value = "";
+  hintToggle.checked = false;
+
+  result.style.display = "none";
+  allAnswersSection.style.display = "none";
+  answeredSection.style.display = "";
+  setPlayControlsEnabled(true);
+  renderAnsweredList();
+  updateCount();
+
+  status.textContent = "最初からやり直します。";
+  status.className = "status ok";
+
+  clearSavedProgress();
+  answerInput.focus();
+});
+
+// 結果画面から同じお題に再挑戦する
+retryButton.addEventListener("click", () => {
+  clearSavedProgress();
+
+  // pagehide 時の自動保存で、削除した進捗を復活させない。
+  isProgressReady = false;
+  window.location.reload();
+});
+
+// タブを閉じる・別ページへ移動する直前にも、念のため最新状態を保存する。
+window.addEventListener("pagehide", saveProgress);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    saveProgress();
+  }
 });
 
 function renderAllAnswers() {
@@ -255,13 +453,12 @@ function renderAllAnswers() {
 function showResult(type) {
   // 入力停止
   isGameOver = true;
-  answerInput.disabled = true;
-  judgeButton.disabled = true;
-  hintToggle.disabled = true;
+  resultType = type;
+  setPlayControlsEnabled(false);
 
   result.style.display = "block";
   // ★ 解答済みリストを非表示
-  document.getElementById("answeredSection").style.display = "none";
+  answeredSection.style.display = "none";
 
   renderAllAnswers();
 
@@ -278,4 +475,6 @@ function showResult(type) {
       `${answeredSet.size} / ${correctAnswers.length} 問 正解（誤答: ${wrongCount} 回）`;
     resumeButton.style.display = "inline-block";
   }
+
+  saveProgress();
 }

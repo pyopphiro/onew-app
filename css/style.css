@@ -243,6 +243,21 @@ button.secondary {
   font-size: 1.05rem;
 }
 
+.resetButton {
+  display: block;
+  margin: 8px 0 0 auto;
+  padding: 6px 8px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.resetButton:hover {
+  color: var(--ng);
+  opacity: 1;
+}
+
 /* =========================
    ステータス表示
    ========================= */
@@ -532,6 +547,18 @@ details li a {
 
 details li a:hover {
   color: var(--main-mid);
+}
+
+.progress-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--main-light);
+  color: var(--main);
+  font-size: 0.78rem;
+  font-weight: 700;
+  vertical-align: middle;
 }
 
 /* =========================

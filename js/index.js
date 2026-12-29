@@ -1,3 +1,32 @@
+// game.js と同じ接頭辞で、お題ごとの保存済み進捗を読む。
+const PROGRESS_STORAGE_PREFIX = "onew-app:progress:v1:";
+
+function getSavedProgress(themeId) {
+  try {
+    const raw = localStorage.getItem(`${PROGRESS_STORAGE_PREFIX}${themeId}`);
+    if (!raw) return null;
+
+    const saved = JSON.parse(raw);
+    if (!saved || saved.version !== 1) return null;
+
+    const answeredCount = Array.isArray(saved.answered)
+      ? new Set(saved.answered.filter(answer => typeof answer === "string")).size
+      : 0;
+    const hasProgress = answeredCount > 0
+      || (Number.isInteger(saved.wrongCount) && saved.wrongCount > 0)
+      || (typeof saved.draft === "string" && saved.draft.length > 0)
+      || saved.hint === true
+      || saved.isGameOver === true;
+
+    return hasProgress
+      ? { answeredCount, resultType: saved.resultType }
+      : null;
+  } catch (error) {
+    console.warn("保存された進捗を読み込めませんでした。", error);
+    return null;
+  }
+}
+
 // 最近の更新を読み込む
 fetch("data/updates.json")
   .then(res => res.json())
@@ -59,6 +88,19 @@ fetch("data/index.json")
         a.textContent = theme.title;
 
         li.appendChild(a);
+
+        const savedProgress = getSavedProgress(theme.id);
+        if (savedProgress) {
+          const badge = document.createElement("span");
+          badge.className = "progress-badge";
+          badge.textContent =
+            savedProgress.resultType === "clear" ? "全問正解済み" :
+              savedProgress.resultType === "giveup" ? "ギブアップ済み" :
+                savedProgress.answeredCount > 0
+                  ? `続きあり（${savedProgress.answeredCount}問解答済み）`
+                  : "続きあり";
+          li.appendChild(badge);
+        }
         ul.appendChild(li);
       });
 
