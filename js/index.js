@@ -14,7 +14,6 @@ function getSavedProgress(themeId) {
       : 0;
     const hasProgress = answeredCount > 0
       || (Number.isInteger(saved.wrongCount) && saved.wrongCount > 0)
-      || (typeof saved.draft === "string" && saved.draft.length > 0)
       || saved.hint === true
       || saved.isGameOver === true;
 

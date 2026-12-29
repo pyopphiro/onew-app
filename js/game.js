@@ -49,9 +49,9 @@ function setPlayControlsEnabled(enabled) {
 }
 
 function hasProgressToSave() {
+  // 入力途中の文字列は、入力レスポンスを優先して保存対象に含めない。
   return answeredSet.size > 0
     || wrongCount > 0
-    || answerInput.value.length > 0
     || hintToggle.checked
     || isGameOver;
 }
@@ -69,7 +69,6 @@ function saveProgress() {
       version: 1,
       answered: Array.from(answeredSet),
       wrongCount,
-      draft: answerInput.value,
       hint: hintToggle.checked,
       isGameOver,
       resultType,
@@ -111,7 +110,8 @@ function loadSavedProgress() {
     wrongCount = Number.isInteger(saved.wrongCount) && saved.wrongCount >= 0
       ? saved.wrongCount
       : 0;
-    answerInput.value = typeof saved.draft === "string" ? saved.draft : "";
+    // 旧形式に残っている入力途中の文字列も復元しない。
+    answerInput.value = "";
     hintToggle.checked = saved.hint === true;
     resultType = saved.resultType === "clear" || saved.resultType === "giveup"
       ? saved.resultType
@@ -331,11 +331,7 @@ answerInput.addEventListener("compositionstart", () => {
 
 answerInput.addEventListener("compositionend", () => {
   isComposing = false;
-  saveProgress();
 });
-
-// 入力途中の文字列も保存し、ブラウザを離れても続きから入力できるようにする。
-answerInput.addEventListener("input", saveProgress);
 
 // Enterキー対応（IME考慮）
 answerInput.addEventListener("keydown", e => {
